@@ -1,0 +1,23 @@
+# fastapi
+# uvicorn
+# python-dotenv
+# httpx
+# msal       # Microsoft Graph Auth
+# google-generativeai  # Gemini API
+# pydantic
+
+
+
+
+
+fastapi
+uvicorn
+python-dotenv
+httpx
+google-auth
+google-auth-oauthlib
+google-api-python-client
+google-auth-httplib2
+pydantic-settings
+google-generativeai
+python-multipart
