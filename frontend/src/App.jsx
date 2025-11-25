@@ -30,7 +30,7 @@ import ReplyReader from "./components/ReplyReader";
 import Scheduler from "./components/Scheduler";
 import AutoFlow from "./components/AutoFlow";
 import DashboardProgress from "./components/DashboardProgress";
-import { FiCalendar, FiUsers, FiMail, FiCheckCircle, FiZap } from "react-icons/fi";
+import { FiCalendar, FiUsers, FiMail, FiMessageCircle, FiZap, FiClock } from "react-icons/fi";
 import "./App.css";
 
 export default function App() {
@@ -45,16 +45,39 @@ export default function App() {
     }
   }, [userEmail]);
 
+  // sync hash + smooth scroll when activeSection changes
+  useEffect(() => {
+    if (!activeSection) return;
+    if (window.location.hash !== '#' + activeSection) {
+      window.history.replaceState(null, '', '#' + activeSection);
+    }
+    const el = document.getElementById(activeSection);
+    if (el) {
+      // allow slight delay for conditional rendering
+      setTimeout(()=> el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    }
+  }, [activeSection]);
+
+  const navItems = [
+    { key:'auth', label:'Auth', icon:<FiZap /> },
+    { key:'availability', label:'Availability', icon:<FiUsers /> },
+    { key:'mail', label:'Mail', icon:<FiMail /> },
+    { key:'replies', label:'Replies', icon:<FiMessageCircle /> },
+    { key:'schedule', label:'Schedule', icon:<FiCalendar /> },
+  ];
+
   return (
     <div className="layout">
       <aside className="sidebar">
         <div className="brand">🗓️ Scheduler Pro</div>
         <nav className="nav">
-          <a href="#auth" className={activeSection==='auth'? 'active':''} onClick={e=>{e.preventDefault(); setActiveSection('auth');}}>Auth</a>
-          <a href="#availability" className={activeSection==='availability'? 'active':''} onClick={e=>{e.preventDefault(); setActiveSection('availability');}}>Availability</a>
-          <a href="#mail" className={activeSection==='mail'? 'active':''} onClick={e=>{e.preventDefault(); setActiveSection('mail');}}>Mail</a>
-          <a href="#replies" className={activeSection==='replies'? 'active':''} onClick={e=>{e.preventDefault(); setActiveSection('replies');}}>Replies</a>
-          <a href="#schedule" className={activeSection==='schedule'? 'active':''} onClick={e=>{e.preventDefault(); setActiveSection('schedule');}}>Schedule</a>
+          {navItems.map(item => (
+            <button
+              key={item.key}
+              className={"nav-btn" + (activeSection===item.key? " active":"")}
+              onClick={()=> setActiveSection(item.key)}
+            >{item.icon}<span>{item.label}</span></button>
+          ))}
         </nav>
         <div className="sidebar-foot">© 2025</div>
       </aside>
@@ -65,34 +88,43 @@ export default function App() {
             <DashboardProgress progress={progress} />
           </div>
         </header>
-        <section id="auth" className={`card section-auth ${activeSection==='auth'? 'show':'hide'}`}>
-          <div style={{flex:1}}>
-            <p className="muted"><FiZap /> Authenticate with Google to enable calendar & Gmail actions.</p>
-            <AuthButton />
-          </div>
-          <div style={{flex:1}}>
-            <label>Signed-in user email</label>
-            <input
-              placeholder="Paste the email that completed OAuth (e.g. you@gmail.com)"
-              value={userEmail}
-              onChange={(e) => setUserEmail(e.target.value)}
-            />
-            <small className="muted">After consenting in the Google tab, you'll see a success page with your email — paste it here.</small>
-          </div>
-        </section>
-        <section id="flow" className={`card section-flow hide`}>{/* Auto flow hidden unless needed later */}<AutoFlow userEmail={userEmail} /></section>
-        <section id="availability" className={`card section-availability ${activeSection==='availability'? 'show':'hide'}`}>
-          <AvailabilityChecker userEmail={userEmail} onSelectSlot={(slot)=>{ setPrefillSlot(slot); setProgress(p=>({...p, slotChosen:true})); }} setProgress={setProgress} />
-        </section>
-        <section id="mail" className={`card section-mail ${activeSection==='mail'? 'show':'hide'}`}>
-          <MailSender userEmail={userEmail} prefillSlot={prefillSlot} onSent={()=> setProgress(p=>({...p, emailSent:true}))} />
-        </section>
-        <section id="replies" className={`card section-replies ${activeSection==='replies'? 'show':'hide'}`}>
-          <ReplyReader userEmail={userEmail} />
-        </section>
-        <section id="schedule" className={`card section-schedule ${activeSection==='schedule'? 'show':'hide'}`}>
-          <Scheduler userEmail={userEmail} prefill={prefillSlot} />
-        </section>
+        {activeSection === 'auth' && (
+          <section id="auth" className="card section-auth">
+            <div style={{flex:1}}>
+              <p className="muted"><FiZap /> Authenticate with Google to enable calendar & Gmail actions.</p>
+              <AuthButton />
+            </div>
+            <div style={{flex:1}}>
+              <label>Signed-in user email</label>
+              <input
+                placeholder="Paste the email that completed OAuth (e.g. you@gmail.com)"
+                value={userEmail}
+                onChange={(e) => setUserEmail(e.target.value)}
+              />
+              <small className="muted">After consenting in the Google tab, you'll see a success page with your email — paste it here.</small>
+            </div>
+          </section>
+        )}
+        {activeSection === 'availability' && (
+          <section id="availability" className="card section-availability">
+            <AvailabilityChecker userEmail={userEmail} onSelectSlot={(slot)=>{ setPrefillSlot(slot); setProgress(p=>({...p, slotChosen:true})); }} setProgress={setProgress} setActiveSection={setActiveSection} />
+          </section>
+        )}
+        {activeSection === 'mail' && (
+          <section id="mail" className="card section-mail">
+            <MailSender userEmail={userEmail} prefillSlot={prefillSlot} onSent={()=> setProgress(p=>({...p, emailSent:true}))} />
+          </section>
+        )}
+        {activeSection === 'replies' && (
+          <section id="replies" className="card section-replies">
+            <ReplyReader userEmail={userEmail} />
+          </section>
+        )}
+        {activeSection === 'schedule' && (
+          <section id="schedule" className="card section-schedule">
+            <Scheduler userEmail={userEmail} prefill={prefillSlot} />
+          </section>
+        )}
       </main>
     </div>
   );

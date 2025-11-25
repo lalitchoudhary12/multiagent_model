@@ -39,16 +39,18 @@
 
 import React, { useState } from "react";
 import DatePicker from "react-datepicker";
-import { checkAvailability, sendMail } from "../api";
+import { checkAvailability } from "../api"; // removed sendMail auto usage
+import { FiClock, FiUsers, FiLayers } from 'react-icons/fi';
 
-export default function AvailabilityChecker({ userEmail, onSelectSlot, setProgress }) {
+export default function AvailabilityChecker({ userEmail, onSelectSlot, setProgress, setActiveSection }) {
   const [attendeesText, setAttendeesText] = useState("");
   const [date, setDate] = useState(new Date());
   const [duration, setDuration] = useState(30);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [autoSending, setAutoSending] = useState(null); // index of slot being sent
-  const [autoMsg, setAutoMsg] = useState("");
+  const [selectedSegmentKey, setSelectedSegmentKey] = useState(null);
+  const [selectedWholeSlotKey, setSelectedWholeSlotKey] = useState(null);
+  const [selectedSlot, setSelectedSlot] = useState(null);
 
   const handleCheck = async () => {
     if (!userEmail) return alert("Authenticate first.");
@@ -70,101 +72,78 @@ export default function AvailabilityChecker({ userEmail, onSelectSlot, setProgre
     }
   };
 
-  const handleAutoSend = async (slot, idx) => {
-    if (!userEmail) return alert("Authenticate first.");
+  const handleSegmentSelect = (seg, key) => {
+    setSelectedSegmentKey(key);
+    setSelectedWholeSlotKey(null);
+    setSelectedSlot(seg);
+    onSelectSlot && onSelectSlot(seg);
+    if (setProgress) setProgress(p=>({...p, slotChosen:true}));
     const attendees = attendeesText.split(',').map(s=>s.trim()).filter(Boolean);
-    if (!attendees.length) return alert("Enter attendee emails first.");
-    setAutoSending(idx);
-    setAutoMsg("");
-    try {
-      const s = new Date(slot.start);
-      const e = new Date(slot.end);
-      const dateStr = s.toLocaleDateString();
-      const startStr = s.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-      const endStr = e.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-      const subject = `Meeting Confirmation ${dateStr}`;
-      const body = `Proposal: ${dateStr} from ${startStr} to ${endStr} (${Math.round((e - s)/60000)} min). Please reply Confirm / Decline or propose alternative.`;
-      const to = attendees.join(',');
-      const r = await sendMail(userEmail, to, subject, body);
-      setAutoMsg(`Mail sent (thread ${r.data.threadId || r.data.id}).`);
-      if (setProgress) setProgress(p=>({...p, emailSent:true, slotChosen:true}));
-      if (onSelectSlot) onSelectSlot(slot);
-    } catch (err) {
-      console.error(err);
-      setAutoMsg(err?.response?.data || err.message);
-    } finally {
-      setAutoSending(null);
-    }
+    if (attendees.length) localStorage.setItem('prefill_attendees', attendees.join(','));
   };
 
-  const renderTable = () => {
-    if (!result || result.error) return null;
-    return (
-      <table className="avail-table">
-        <thead>
-          <tr>
-            <th>Attendee</th>
-            <th>Busy Blocks</th>
-            <th>Free Windows</th>
-            <th>Busy %</th>
-          </tr>
-        </thead>
-        <tbody>
-          {result.attendees.map(a => (
-            <tr key={a.email}>
-              <td>{a.email}</td>
-              <td>
-                {a.busy.length ? a.busy.map((b,i)=>(
-                  <div key={i} className="pill busy">{new Date(b.start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} – {new Date(b.end).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</div>
-                )) : <span className="muted">None</span>}
-              </td>
-              <td>
-                {a.free.length ? a.free.map((f,i)=>(
-                  <div key={i} className="pill free">{new Date(f.start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} – {new Date(f.end).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</div>
-                )) : <span className="muted">None</span>}
-              </td>
-              <td>{a.summary.busyPercent}%</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    );
+  const handleWholeSlotSelect = (slot,i) => {
+    const key = `whole-${i}`;
+    setSelectedWholeSlotKey(key);
+    setSelectedSegmentKey(null);
+    setSelectedSlot(slot);
+    onSelectSlot && onSelectSlot(slot);
+    if (setProgress) setProgress(p=>({...p, slotChosen:true}));
+    const attendees = attendeesText.split(',').map(s=>s.trim()).filter(Boolean);
+    if (attendees.length) localStorage.setItem('prefill_attendees', attendees.join(','));
+  };
+
+  const clearSelection = () => {
+    setSelectedSegmentKey(null);
+    setSelectedWholeSlotKey(null);
+    setSelectedSlot(null);
   };
 
   const renderCommon = () => {
     if (!result || result.error) return null;
     if (!result.common_free.length) return <div className="warn">No common slot ≥ {duration} min.</div>;
     return (
-      <div className="slot-grid">
+      <div className="slot-grid enhanced-slots">
         {result.common_free.map((c,i)=>{
           const slotStart = new Date(c.start);
           const slotEnd = new Date(c.end);
           const totalMin = Math.round((slotEnd - slotStart)/60000);
-          // build segments of chosen duration
           const segs = [];
           let cursor = new Date(slotStart.getTime());
-          while (cursor.getTime() + duration*60000 <= slotEnd.getTime()+1) { // inclusive end
+          while (cursor.getTime() + duration*60000 <= slotEnd.getTime()+1) {
             const segEnd = new Date(cursor.getTime() + duration*60000);
             if (segEnd > slotEnd) break;
             segs.push({ start: new Date(cursor), end: segEnd });
             cursor = segEnd;
           }
+          const wholeSelected = selectedWholeSlotKey === `whole-${i}`;
           return (
-            <div key={i} className="slot-card">
-              <div className="slot-header">
-                <div className="slot-main-line">🕒 #{i+1} {slotStart.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} – {slotEnd.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} <span className="len-pill">{totalMin}m</span></div>
-                <div className="slot-sub-line">Segments of {duration}m: {segs.length || 1}</div>
+            <div
+              key={i}
+              className={`slot-card slot-card-pro${wholeSelected? ' selected':''}`}
+              onClick={(e)=> { if (e.target.closest('.segment-pill')) return; handleWholeSlotSelect(c,i); }}
+            >
+              <div className="slot-top-line">
+                <span className="slot-index">#{i+1}</span>
+                <span className="slot-range">{slotStart.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} – {slotEnd.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span>
+                <span className="slot-length">{totalMin}m</span>
               </div>
-              <div className="segments">
-                {segs.length ? segs.map((s,j)=> (
-                  <button type="button" key={j} className="segment-pill" onClick={()=> onSelectSlot && onSelectSlot(s)}>↪ {new Date(s.start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}-{new Date(s.end).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</button>
-                )) : <div className="muted" style={{fontSize:'0.65rem'}}>Single segment equals chosen duration.</div>}
+              <div className="slot-divider" />
+              <div className="slot-segs-wrapper">
+                {segs.length ? segs.map((s,j)=> {
+                  const key = `${i}-${j}`;
+                  const selected = selectedSegmentKey === key;
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      className={`segment-pill pro-pill${selected? ' selected':''}`}
+                      title={`Use ${new Date(s.start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} - ${new Date(s.end).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}`}
+                      onClick={()=> handleSegmentSelect(s, key)}
+                    >{new Date(s.start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}–{new Date(s.end).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</button>
+                  );
+                }) : <div className="no-segs muted">Single segment equals chosen duration.</div>}
               </div>
-              <div className="slot-actions">
-                <button type="button" className="mini-btn" onClick={()=>{ onSelectSlot && onSelectSlot(c); if (setProgress) setProgress(p=>({...p, slotChosen:true})); }}>Select Slot</button>
-                <button type="button" className="mini-btn" disabled={autoSending===i} onClick={()=>handleAutoSend(c,i)}>{autoSending===i? 'Sending...' : 'Send Mail'}</button>
-              </div>
-              {autoMsg && autoSending===null && <div className="auto-msg muted">{autoMsg}</div>}
             </div>
           );
         })}
@@ -172,29 +151,111 @@ export default function AvailabilityChecker({ userEmail, onSelectSlot, setProgre
     );
   };
 
-  return (
-    <section className="card">
-      <h2>Multi-Person Availability</h2>
-      <label>Attendees (comma separated)</label>
-      <input value={attendeesText} onChange={e=>setAttendeesText(e.target.value)} placeholder="a@gmail.com, b@gmail.com" />
-      <div className="row">
-        <div className="col">
-          <label>Date</label>
-          <DatePicker selected={date} onChange={setDate} dateFormat="yyyy-MM-dd" />
-        </div>
-        <div style={{width:140}}>
-          <label>Meeting Duration (min)</label>
-          <input type="number" value={duration} onChange={e=>setDuration(parseInt(e.target.value)||30)} />
-        </div>
+  const renderAttendees = () => {
+    if (!result || result.error) return null;
+    return (
+      <div className="attendee-grid">
+        {result.attendees.map(a => {
+          const busyPct = a.summary.busyPercent;
+          return (
+            <div key={a.email} className="attendee-card">
+              <div className="attendee-head">
+                <span className="attendee-email">{a.email}</span>
+                <span className="attendee-busy">{busyPct}% busy</span>
+              </div>
+              <div className="busy-bar"><div className="busy-fill" style={{width: busyPct + '%'}} /></div>
+              <div className="attendee-blocks">
+                <div className="block-group">
+                  <div className="block-label">Busy</div>
+                  <div className="chips">
+                    {a.busy.length ? a.busy.map((b,i)=>(
+                      <span key={i} className="chip busy-chip">{new Date(b.start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}–{new Date(b.end).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span>
+                    )) : <span className="chip none-chip">None</span>}
+                  </div>
+                </div>
+                <div className="block-group">
+                  <div className="block-label">Free</div>
+                  <div className="chips">
+                    {a.free.length ? a.free.map((f,i)=>(
+                      <span key={i} className="chip free-chip">{new Date(f.start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}–{new Date(f.end).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span>
+                    )) : <span className="chip none-chip">None</span>}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
-      <div style={{marginTop:12}}>
-        <button onClick={handleCheck} disabled={loading}>{loading? 'Checking...' : 'Check Availability'}</button>
+    );
+  };
+
+  const renderSummary = () => {
+    if (!result || result.error) return null;
+    const totalCommon = result.common_free.length;
+    const earliest = totalCommon ? new Date(result.common_free[0].start) : null;
+    return (
+      <div className="availability-summary">
+        <div className="summary-item"><FiUsers /> <strong>{result.attendees.length}</strong><span>Attendees</span></div>
+        <div className="summary-item"><FiLayers /> <strong>{totalCommon}</strong><span>Common Slots ≥ {duration}m</span></div>
+        <div className="summary-item"><FiClock /> <strong>{duration}m</strong><span>Meeting Duration</span></div>
+        {earliest && (
+          <div className="summary-item">
+            <FiClock /> <strong>{earliest.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</strong><span>Earliest Common Start</span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <section className="card availability-card">
+      <h2>Multi-Person Availability</h2>
+      <div className="availability-inputs">
+        <div className="row">
+          <div className="col">
+            <label>Attendees (comma separated)</label>
+            <input value={attendeesText} onChange={e=>setAttendeesText(e.target.value)} placeholder="a@gmail.com, b@gmail.com" />
+          </div>
+          <div className="col mini-col">
+            <label>Date</label>
+            <DatePicker selected={date} onChange={setDate} dateFormat="yyyy-MM-dd" />
+          </div>
+          <div className="col mini-col">
+            <label>Duration (min)</label>
+            <input type="number" value={duration} onChange={e=>setDuration(parseInt(e.target.value)||30)} />
+          </div>
+          <div className="col action-col">
+            <label>&nbsp;</label>
+            <button onClick={handleCheck} disabled={loading}>{loading? 'Checking...' : 'Check'}</button>
+          </div>
+        </div>
       </div>
 
-      {result && result.error && <pre className="result-box">{String(result.error)}</pre>}
-      {renderTable()}
-      <h4 style={{marginTop:24, marginBottom:8}}>Common Free Slots</h4>
+      {result && result.error && <pre className="result-box error-box">{String(result.error)}</pre>}
+      {renderSummary()}
+      {renderAttendees()}
+      {result && !result.error && <h4 className="common-title">Common Free Slots</h4>}
       {renderCommon()}
+
+      {selectedSlot && (
+        <div className="selected-slot-card">
+          <div className="sel-head">Selected Slot</div>
+          <div className="sel-body">
+            <div className="sel-time">
+              <div className="sel-date">{new Date(selectedSlot.start).toLocaleDateString()}</div>
+              <div className="sel-range">{new Date(selectedSlot.start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} – {new Date(selectedSlot.end).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</div>
+              <div className="sel-len">{Math.round((new Date(selectedSlot.end) - new Date(selectedSlot.start))/60000)}m</div>
+            </div>
+            <div className="sel-extra">
+              <div className="sel-attendees">To: {attendeesText || localStorage.getItem('prefill_attendees') || '—'}</div>
+            </div>
+          </div>
+          <div className="sel-actions">
+            <button className="proceed-btn" onClick={()=> setActiveSection && setActiveSection('mail')}>Proceed to Mail</button>
+            <button className="clear-btn" onClick={clearSelection}>Change Selection</button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

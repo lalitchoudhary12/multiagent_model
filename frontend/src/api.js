@@ -43,3 +43,5 @@ export const aggregateReplies = (user_email, attendees, limit=5) =>
   axios.get(`${API_BASE}/api/reply/aggregate`, { params: { user_email, attendees, limit } });
 export const aggregateRepliesByThread = (user_email, thread_id) =>
   axios.get(`${API_BASE}/api/reply/aggregate-thread`, { params: { user_email, thread_id } });
+export const threadReplies = (user_email, thread_id) =>
+  axios.get(`${API_BASE}/api/reply/thread-replies`, { params: { user_email, thread_id } });
