@@ -1,0 +1,4 @@
+# Secrets
+backend/.env
+backend/tokens.json
+*.env
